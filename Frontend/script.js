@@ -384,6 +384,27 @@ function realizarBusqueda() {
 
 // Configuración inicial y verificación de sesión temporal al cargar el DOM
 document.addEventListener('DOMContentLoaded', () => {
+  // Activa el menú hamburguesa (.navbar-burger) en pantallas de celular para desplegar/ocultar la navegación
+  const navbarBurgers = document.querySelectorAll('.navbar-burger');
+  navbarBurgers.forEach(burger => {
+    burger.addEventListener('click', () => {
+      const targetId = burger.dataset.target;
+      const targetMenu = document.getElementById(targetId);
+      burger.classList.toggle('is-active');
+      if (targetMenu) {
+        targetMenu.classList.toggle('is-active');
+      }
+    });
+  });
+
+  // Cierra el menú desplegable en celulares al pulsar un enlace o botón dentro de la barra de navegación
+  document.querySelectorAll('.navbar-menu a, .navbar-menu button').forEach(item => {
+    item.addEventListener('click', () => {
+      navbarBurgers.forEach(burger => burger.classList.remove('is-active'));
+      document.querySelectorAll('.navbar-menu').forEach(menu => menu.classList.remove('is-active'));
+    });
+  });
+
   const loginSection = document.getElementById('login-section');
   const mainApp = document.getElementById('main-app');
 
