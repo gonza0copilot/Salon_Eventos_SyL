@@ -1,6 +1,6 @@
 // URL del endpoint PHP encargado de consultar las reservas filtradas por mes y año
 /*const URL = 'http://localhost/Salon_Eventos_SyL/Salon_Eventos_SyL/backend/get_reservas.php?mes=9&anio=2026';*/
-const URL = '../backend/get_reservas.php?mes=9&anio=2026';
+const URL = '../backend/get_reservas.php?mes=12&anio=2026';  /*9&anio=2026 */
 
 // Realiza una petición HTTP GET asíncrona hacia el backend para obtener las reservas
 fetch(URL)
