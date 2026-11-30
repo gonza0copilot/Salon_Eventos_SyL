@@ -301,7 +301,7 @@ function enviarReservaConMetodo(event, idSalon, metodoPago) {
     fecha_evento: fechaEvento,
     turno: turnoSeleccionado,
     monto_total: montoTotal,
-    metodo_pago: metodoPago, 
+    metodo_pago: metodoPago,
     nombre: nombreFinal,
     dni: txtDni.value,
     telefono: txtTel.value,
