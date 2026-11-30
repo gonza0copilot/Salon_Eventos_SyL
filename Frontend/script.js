@@ -382,6 +382,77 @@ function realizarBusqueda() {
   });
 }
 
+// ================= FILTROS DE RESERVAS (FECHA Y MÍNIMO DE PERSONAS) =================
+// Almacena las reservas obtenidas desde el backend para aplicar los 2 filtros sin perder el listado original
+let reservasCargadas = [];
+
+// Guarda el arreglo de reservas recibido y actualiza la vista filtrada si existe contenedor
+function establecerReservasCargadas(listaReservas) {
+  reservasCargadas = Array.isArray(listaReservas) ? listaReservas : [];
+  aplicarFiltrosReservas();
+}
+
+// Filtra reservas por fecha exacta del evento (filtro-fecha-reserva) y cantidad mínima de personas (filtro-min-invitados)
+function aplicarFiltrosReservas() {
+  const inputFechaFiltro = document.getElementById('filtro-fecha-reserva');
+  const inputMinPersonas = document.getElementById('filtro-min-invitados');
+
+  const fechaSeleccionada = inputFechaFiltro ? inputFechaFiltro.value.trim() : '';
+  const minPersonasValor = inputMinPersonas && inputMinPersonas.value !== ''
+    ? parseInt(inputMinPersonas.value, 10)
+    : null;
+
+  const reservasFiltradas = reservasCargadas.filter(reserva => {
+    // Filtro 1: coincide con fecha_evento si se eligió una fecha
+    const coincideFecha = !fechaSeleccionada || reserva.fecha_evento === fechaSeleccionada;
+    // Filtro 2: supera o iguala cantidad_invitados si se ingresó un mínimo numérico válido
+    const cantidadInvitados = Number(reserva.cantidad_invitados ?? 0);
+    const coincideCantidad = minPersonasValor === null || isNaN(minPersonasValor) || cantidadInvitados >= minPersonasValor;
+
+    return coincideFecha && coincideCantidad;
+  });
+
+  renderizarReservasFiltradas(reservasFiltradas);
+}
+
+// Renderiza las reservas filtradas en #lista-reservas-filtradas si ese elemento existe en el DOM
+function renderizarReservasFiltradas(lista) {
+  const contenedor = document.getElementById('lista-reservas-filtradas');
+  if (!contenedor) return;
+
+  contenedor.innerHTML = '';
+
+  if (!lista || lista.length === 0) {
+    contenedor.innerHTML = '<div class="notification is-info is-light">No se encontraron reservas con los filtros seleccionados.</div>';
+    return;
+  }
+
+  lista.forEach(reserva => {
+    const salon = reserva.salon_nombre || `Salón #${reserva.id_salon}`;
+    const fecha = reserva.fecha_evento || '-';
+    const invitados = reserva.cantidad_invitados ?? 0;
+    const estado = reserva.estado || 'Pendiente';
+
+    contenedor.innerHTML += `
+      <div class="box mb-3">
+        <p><strong>Reserva #${reserva.id_reserva ?? ''}</strong> — ${salon}</p>
+        <p class="is-size-7">Fecha: <strong>${fecha}</strong> | Invitados: <strong>${invitados}</strong> | Estado: <strong>${estado}</strong></p>
+      </div>
+    `;
+  });
+}
+
+// Restablece los 2 filtros de reservas y muestra nuevamente todas las reservas cargadas
+function limpiarFiltrosReservas() {
+  const inputFechaFiltro = document.getElementById('filtro-fecha-reserva');
+  const inputMinPersonas = document.getElementById('filtro-min-invitados');
+
+  if (inputFechaFiltro) inputFechaFiltro.value = '';
+  if (inputMinPersonas) inputMinPersonas.value = '';
+
+  renderizarReservasFiltradas(reservasCargadas);
+}
+
 // Configuración inicial y verificación de sesión temporal al cargar el DOM
 document.addEventListener('DOMContentLoaded', () => {
   // Activa el menú hamburguesa (.navbar-burger) en pantallas de celular para desplegar/ocultar la navegación
@@ -471,5 +542,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const manana = new Date();
     manana.setDate(manana.getDate() + 1);
     inputFecha.min = manana.toISOString().split('T')[0];
+  }
+
+  // Registra los eventos de cambio/entrada y limpieza para los 2 filtros de reservas si están en la página
+  const inputFechaFiltro = document.getElementById('filtro-fecha-reserva');
+  const inputMinPersonas = document.getElementById('filtro-min-invitados');
+  const btnLimpiarFiltrosReserva = document.getElementById('btn-limpiar-filtros-reserva');
+
+  if (inputFechaFiltro) {
+    inputFechaFiltro.addEventListener('change', aplicarFiltrosReservas);
+  }
+  if (inputMinPersonas) {
+    inputMinPersonas.addEventListener('input', aplicarFiltrosReservas);
+  }
+  if (btnLimpiarFiltrosReserva) {
+    btnLimpiarFiltrosReserva.addEventListener('click', limpiarFiltrosReservas);
   }
 });
