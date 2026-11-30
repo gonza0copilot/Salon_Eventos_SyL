@@ -242,11 +242,13 @@ $servicios = [];
 $personalList = [];
 $listadoReservas = [];
 
-// Variables agregadas para los 2 filtros de reservas (fecha del evento y mínimo de invitados)
+// Variable agregada para el filtro único de reservas por fecha del evento (YYYY-MM-DD)
 $filtroFecha = trim($_GET['filtro_fecha'] ?? '');
-$filtroMinInvitados = (isset($_GET['filtro_min_invitados']) && $_GET['filtro_min_invitados'] !== '')
-    ? max(0, intval($_GET['filtro_min_invitados']))
-    : null;
+$fechaValida = ($filtroFecha !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $filtroFecha));
+
+// Variables agregadas para el reporte de número de clientes en la fecha indicada
+$reporteClientesFecha = 0;
+$reporteTotalReservasFecha = 0;
 
 if ($esAdmin) {
     // Carga datos previos si se solicitó editar un salón, servicio o miembro del personal
@@ -273,37 +275,38 @@ if ($esAdmin) {
     $servicios = $pdo->query("SELECT * FROM servicio")->fetchAll(PDO::FETCH_ASSOC);
     $personalList = $pdo->query("SELECT * FROM personal")->fetchAll(PDO::FETCH_ASSOC);
 
-    // Construye dinámicamente la consulta de reservas aplicando los filtros opcionales por fecha y cantidad mínima de invitados
+    // Consulta las reservas combinando datos de salón, cliente y pago; si hay fecha filtrada, aplica WHERE r.fecha_evento = ?
     $sqlReservas = "SELECT r.*, s.nombre as salon_nombre, c.nombre as cliente_nombre, c.telefono, p.metodo_pago, p.estado as estado_pago 
                     FROM reserva r 
                     JOIN salon s ON r.id_salon = s.id_salon 
                     JOIN cliente c ON r.id_cliente = c.id_cliente 
-                    LEFT JOIN pago p ON r.id_reserva = p.id_reserva
-                    WHERE 1=1";
+                    LEFT JOIN pago p ON r.id_reserva = p.id_reserva";
     $paramsReservas = [];
 
-    // Filtro 1: filtra por fecha exacta del evento (YYYY-MM-DD) si se indicó una fecha válida
-    if ($filtroFecha !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $filtroFecha)) {
-        $sqlReservas .= " AND r.fecha_evento = ?";
+    // Filtro por fecha exacta del evento si se indicó una fecha válida
+    if ($fechaValida) {
+        $sqlReservas .= " WHERE r.fecha_evento = ?";
         $paramsReservas[] = $filtroFecha;
-    }
-
-    // Filtro 2: filtra por cantidad mínima de invitados si se indicó un número válido
-    if ($filtroMinInvitados !== null) {
-        $sqlReservas .= " AND r.cantidad_invitados >= ?";
-        $paramsReservas[] = $filtroMinInvitados;
     }
 
     $sqlReservas .= " ORDER BY r.id_reserva DESC";
 
-    // Ejecuta la consulta preparada con los parámetros de filtro correspondientes
     $stmtReservas = $pdo->prepare($sqlReservas);
     $stmtReservas->execute($paramsReservas);
     $listadoReservas = $stmtReservas->fetchAll(PDO::FETCH_ASSOC);
+
+    // Genera el reporte de número de clientes distintos y total de reservas para la fecha seleccionada
+    if ($fechaValida) {
+        $stmtReporte = $pdo->prepare("SELECT COUNT(DISTINCT id_cliente) AS total_clientes, COUNT(*) AS total_reservas FROM reserva WHERE fecha_evento = ?");
+        $stmtReporte->execute([$filtroFecha]);
+        $datosReporte = $stmtReporte->fetch(PDO::FETCH_ASSOC);
+        $reporteClientesFecha = intval($datosReporte['total_clientes'] ?? 0);
+        $reporteTotalReservasFecha = intval($datosReporte['total_reservas'] ?? 0);
+    }
 }
 
-// Bandera para saber si hay algún filtro de reservas activo en la vista
-$hayFiltrosReservas = ($filtroFecha !== '' || $filtroMinInvitados !== null);
+// Bandera para mantener activa la pestaña de reservas cuando se filtra por fecha
+$hayFiltroFecha = $fechaValida;
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -386,18 +389,18 @@ $hayFiltrosReservas = ($filtroFecha !== '' || $filtroMinInvitados !== null);
           <div class="notification is-success is-light"><?php echo htmlspecialchars($mensaje, ENT_QUOTES, 'UTF-8'); ?></div>
         <?php endif; ?>
 
-        <!-- PESTAÑAS DE NAVEGACIÓN: si hay filtros de reservas activos, deja activa la pestaña de reservas -->
+        <!-- PESTAÑAS DE NAVEGACIÓN: si se filtró por fecha en reservas, deja activa la pestaña de reservas -->
         <div class="tabs is-boxed is-centered" id="admin-tabs">
           <ul>
-            <li class="<?php echo (!$servicioEditar && !$personalEditar && !$hayFiltrosReservas) ? 'is-active' : ''; ?>" data-target="abm-salones"><a><i class="fas fa-door-open mr-2"></i> Salones</a></li>
+            <li class="<?php echo (!$servicioEditar && !$personalEditar && !$hayFiltroFecha) ? 'is-active' : ''; ?>" data-target="abm-salones"><a><i class="fas fa-door-open mr-2"></i> Salones</a></li>
             <li class="<?php echo $servicioEditar ? 'is-active' : ''; ?>" data-target="abm-servicios"><a><i class="fas fa-concierge-bell mr-2"></i> Servicios</a></li>
             <li class="<?php echo $personalEditar ? 'is-active' : ''; ?>" data-target="abm-personal"><a><i class="fas fa-users-cog mr-2"></i> Personal</a></li>
-            <li class="<?php echo $hayFiltrosReservas ? 'is-active' : ''; ?>" data-target="abm-reservas"><a><i class="fas fa-bell mr-2"></i> Solicitudes de Reserva</a></li>
+            <li class="<?php echo $hayFiltroFecha ? 'is-active' : ''; ?>" data-target="abm-reservas"><a><i class="fas fa-bell mr-2"></i> Solicitudes de Reserva</a></li>
           </ul>
         </div>
 
         <!-- SECCIÓN 1: ABM SALONES (formulario de alta/edición y tabla de salones) -->
-        <div id="abm-salones" class="abm-content box <?php echo ($servicioEditar || $personalEditar || $hayFiltrosReservas) ? 'is-hidden' : ''; ?>">
+        <div id="abm-salones" class="abm-content box <?php echo ($servicioEditar || $personalEditar || $hayFiltroFecha) ? 'is-hidden' : ''; ?>">
           <h2 class="title is-4 has-text-warning-dark">Administrar Salones</h2> <br>
           <p class="subtitle is-6">Control de altas, modificaciones y bajas de espacios.</p>
 
@@ -688,16 +691,15 @@ $hayFiltrosReservas = ($filtroFecha !== '' || $filtroMinInvitados !== null);
           </div>
         </div>
 
-        <!-- SECCIÓN 4: GESTIÓN DE RESERVAS (filtros por fecha y cantidad de invitados + listado de solicitudes) -->
-        <div id="abm-reservas" class="abm-content box <?php echo $hayFiltrosReservas ? '' : 'is-hidden'; ?>">
+        <!-- SECCIÓN 4: GESTIÓN DE RESERVAS (filtro por fecha, reporte de clientes en esa fecha y listado de solicitudes) -->
+        <div id="abm-reservas" class="abm-content box <?php echo $hayFiltroFecha ? '' : 'is-hidden'; ?>">
           <h2 class="title is-4 has-text-warning-dark">Notificaciones de Solicitudes de Reserva</h2><br>
           <p class="subtitle is-6">Revisá las peticiones de los clientes, qué salón solicitaron, cuándo y tomá acción.</p>
 
-          <!-- BARRA DE 2 FILTROS PARA RESERVAS: Fecha del evento y Mínimo de personas -->
+          <!-- FILTRO POR FECHA DEL EVENTO: permite consultar las reservas y el reporte de clientes de una fecha -->
           <form method="GET" action="admin.php" id="form-filtros-reservas" class="box mb-5 has-background-white-ter">
             <div class="columns is-vcentered is-multiline">
-              <!-- Filtro 1: Fecha exacta del evento -->
-              <div class="column is-4">
+              <div class="column is-5">
                 <div class="field">
                   <label class="label" for="filtro_fecha">Fecha del Evento</label>
                   <div class="control">
@@ -712,30 +714,11 @@ $hayFiltrosReservas = ($filtroFecha !== '' || $filtroMinInvitados !== null);
                 </div>
               </div>
 
-              <!-- Filtro 2: Cantidad mínima de personas/invitados -->
-              <div class="column is-4">
-                <div class="field">
-                  <label class="label" for="filtro_min_invitados">Mínimo de Personas</label>
-                  <div class="control">
-                    <input
-                      class="input"
-                      type="number"
-                      min="1"
-                      id="filtro_min_invitados"
-                      name="filtro_min_invitados"
-                      placeholder="Ej: 80"
-                      value="<?php echo $filtroMinInvitados !== null ? $filtroMinInvitados : ''; ?>"
-                    >
-                  </div>
-                </div>
-              </div>
-
-              <!-- Botones para aplicar o limpiar los filtros -->
-              <div class="column is-4">
+              <div class="column is-7">
                 <div class="field is-grouped mt-4">
                   <div class="control">
                     <button type="submit" class="button is-warning has-text-weight-bold">
-                      <i class="fas fa-filter mr-1"></i> Filtrar
+                      <i class="fas fa-filter mr-1"></i> Filtrar y Generar Reporte
                     </button>
                   </div>
                   <div class="control">
@@ -748,6 +731,27 @@ $hayFiltrosReservas = ($filtroFecha !== '' || $filtroMinInvitados !== null);
             </div>
           </form>
 
+          <!-- REPORTE DE CLIENTES EN LA FECHA SELECCIONADA: muestra la cantidad de clientes distintos y reservas en esa fecha -->
+          <div id="reporte-clientes-fecha" class="notification is-info is-light mb-5">
+            <?php if ($fechaValida): ?>
+              <p class="has-text-weight-bold mb-1">
+                <i class="fas fa-chart-bar mr-1"></i>
+                Reporte de Clientes — Fecha: <?php echo htmlspecialchars($filtroFecha, ENT_QUOTES, 'UTF-8'); ?>
+              </p>
+              <p>
+                Número de clientes en esta fecha: <strong><?php echo $reporteClientesFecha; ?></strong>
+                 | 
+                Reservas registradas en esta fecha: <strong><?php echo $reporteTotalReservasFecha; ?></strong>
+              </p>
+            <?php else: ?>
+              <p class="has-text-weight-bold mb-1">
+                <i class="fas fa-chart-bar mr-1"></i>
+                Reporte de Clientes por Fecha
+              </p>
+              <p>Seleccioná una <strong>Fecha del Evento</strong> y presioná <strong>Filtrar y Generar Reporte</strong> para ver el número de clientes en esa fecha.</p>
+            <?php endif; ?>
+          </div>
+
           <div class="table-container">
             <table class="table is-fullwidth is-striped is-hoverable" id="tabla-reservas">
               <thead>
@@ -756,7 +760,7 @@ $hayFiltrosReservas = ($filtroFecha !== '' || $filtroMinInvitados !== null);
                   <th>Cliente / Teléfono</th>
                   <th>Salón Solicitado</th>
                   <th>Fecha del Evento</th>
-                  <!-- Columna agregada para visualizar la cantidad de invitados y facilitar la verificación del filtro -->
+                  <!-- Columna agregada para visualizar la cantidad de invitados -->
                   <th>Invitados</th>
                   <th>Método de Pago</th>
                   <th>Estado</th>
@@ -799,7 +803,7 @@ $hayFiltrosReservas = ($filtroFecha !== '' || $filtroMinInvitados !== null);
                 <?php else: ?>
                   <tr>
                     <!-- colspan actualizado a 8 por la columna adicional de Invitados -->
-                    <td colspan="8" class="has-text-centered">No hay solicitudes de reserva registradas con esos criterios.</td>
+                    <td colspan="8" class="has-text-centered">No hay solicitudes de reserva registradas con ese criterio.</td>
                   </tr>
                 <?php endif; ?>
               </tbody>
@@ -825,13 +829,12 @@ $hayFiltrosReservas = ($filtroFecha !== '' || $filtroMinInvitados !== null);
         });
       });
 
-      // Limpia los campos de filtro de reservas y recarga el listado sin parámetros GET
+      // Limpia el filtro de fecha de reservas y recarga el listado sin parámetros GET
       const btnLimpiarFiltros = document.getElementById('btn-limpiar-filtros');
       if (btnLimpiarFiltros) {
         btnLimpiarFiltros.addEventListener('click', function(e) {
           e.preventDefault();
           document.getElementById('filtro_fecha').value = '';
-          document.getElementById('filtro_min_invitados').value = '';
           window.location.href = 'admin.php';
         });
       }
