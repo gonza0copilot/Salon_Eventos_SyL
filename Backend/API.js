@@ -11,10 +11,12 @@ fetch(URL)
     if (res.status === 'success') {
       console.log('Reservas recibidas:', res.data);
       // Aquí iteramos res.data para llenar la tabla HTML o el calendario
+
+      // Envía las reservas obtenidas a script.js para alimentar los 2 filtros (fecha y mínimo de personas)
+      if (typeof establecerReservasCargadas === 'function') {
+        establecerReservasCargadas(res.data);
+      }
     }
   })
   // Captura y muestra en consola cualquier error de red o de respuesta del servidor
   .catch(error => console.error('Error al obtener reservas:', error));
-
-
- 
